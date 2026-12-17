@@ -13,6 +13,8 @@ object Prefs {
     private const val KEY_WARN90 = "warned_90"
     private const val KEY_WARN110 = "warned_110"
     private const val KEY_SIZE = "icon_size_index"
+    private const val KEY_WARN1_MIN = "warn1_min"
+    private const val KEY_WARN2_MIN = "warn2_min"
 
     const val WARN_90_SEC = 90L * 60L
     const val WARN_110_SEC = 110L * 60L
@@ -20,13 +22,13 @@ object Prefs {
 
     // Timer pill background colours (ARGB) with Bangla names.
     val colorValues = listOf(
-        0xFF0B3D2E, // dark green
-        0xFFFFC107, // yellow
+        0xFF111111, // black (default, black+gold theme)
+        0xFFC9A227, // gold
         0xFFD32F2F, // red
         0xFF1565C0, // blue
-        0xFF212121  // black
+        0xFF0B3D2E  // dark green
     )
-    val colorNames = listOf("সবুজ", "হলুদ", "লাল", "নীল", "কালো")
+    val colorNames = listOf("কালো", "সোনালি", "লাল", "নীল", "সবুজ")
 
     // Floating icon size: 0 small, 1 medium, 2 large.
     val sizeNames = listOf("ছোট", "মাঝারি", "বড়")
@@ -64,6 +66,16 @@ object Prefs {
         if (start <= 0L) return 0L
         return ((System.currentTimeMillis() - start) / 1000L).coerceAtLeast(0L)
     }
+
+    /** Customizable signal times in minutes (defaults 90 and 110). */
+    fun warn1Min(ctx: Context): Int =
+        prefs(ctx).getInt(KEY_WARN1_MIN, 90).coerceIn(1, 118)
+    fun warn2Min(ctx: Context): Int =
+        prefs(ctx).getInt(KEY_WARN2_MIN, 110).coerceIn(2, 119)
+    fun setWarn1Min(ctx: Context, min: Int) =
+        prefs(ctx).edit().putInt(KEY_WARN1_MIN, min.coerceIn(1, 118)).apply()
+    fun setWarn2Min(ctx: Context, min: Int) =
+        prefs(ctx).edit().putInt(KEY_WARN2_MIN, min.coerceIn(2, 119)).apply()
 
     fun warned90(ctx: Context): Boolean = prefs(ctx).getBoolean(KEY_WARN90, false)
     fun setWarned90(ctx: Context) = prefs(ctx).edit().putBoolean(KEY_WARN90, true).apply()
