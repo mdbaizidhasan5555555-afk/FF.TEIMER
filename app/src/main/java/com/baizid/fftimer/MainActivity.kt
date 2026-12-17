@@ -15,6 +15,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -46,7 +47,6 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +54,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -62,13 +63,15 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
 
-private val DarkGreen = Color(0xFF0B3D2E)
-private val Yellow = Color(0xFFFFC107)
+private val BgBlack = Color(0xFF0A0A0A)
+private val CardBlack = Color(0xFF161616)
+private val Gold = Color(0xFFC9A227)
+private val GoldLight = Color(0xFFE8C766)
+private val Muted = Color(0xFFB8B8B8)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,13 +97,13 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/** Gaming-style loading page shown briefly on app entry. */
+/** Professional black+gold gaming loading page shown briefly on app entry. */
 @Composable
 private fun GamingLoading() {
     var started by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { started = true }
     val scale by animateFloatAsState(
-        targetValue = if (started) 1f else 0.7f,
+        targetValue = if (started) 1f else 0.75f,
         animationSpec = tween(700), label = "logoScale"
     )
     val alpha by animateFloatAsState(
@@ -112,59 +115,55 @@ private fun GamingLoading() {
         animationSpec = tween(1400), label = "loadProgress"
     )
     Column(
-        modifier = Modifier.fillMaxSize().background(DarkGreen),
+        modifier = Modifier.fillMaxSize().background(BgBlack),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Row(
-            verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        Box(
+            modifier = Modifier.size(118.dp).scale(scale).alpha(alpha)
+                .clip(CircleShape)
+                .border(4.dp, Gold, CircleShape)
+                .background(CardBlack),
+            contentAlignment = Alignment.Center
         ) {
-            listOf(18, 30, 42, 54).forEachIndexed { i, h ->
-                val bar by animateFloatAsState(
-                    targetValue = if (started) 1f else 0.2f,
-                    animationSpec = tween(400 + i * 200), label = "bar$i"
-                )
-                Box(
-                    Modifier.size(width = 10.dp, height = (h * bar).dp)
-                        .clip(RoundedCornerShape(3.dp))
-                        .background(if (i == 3) Yellow else Color.White)
-                )
-            }
+            Text("FF", fontSize = 42.sp, fontWeight = FontWeight.Black, color = GoldLight)
         }
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(22.dp))
         Text(
             "FF TIMER",
-            fontSize = 40.sp,
+            fontSize = 42.sp,
             fontWeight = FontWeight.Black,
-            color = Yellow,
+            color = Gold,
+            letterSpacing = 4.sp,
             modifier = Modifier.scale(scale).alpha(alpha)
         )
-        Text("খেলার সময়ের টাইমার", color = Color.White, fontSize = 15.sp)
-        Spacer(Modifier.height(26.dp))
+        Text("GAMING PLAYTIME TIMER", color = Muted, fontSize = 13.sp, letterSpacing = 3.sp)
+        Spacer(Modifier.height(30.dp))
         Box(
-            Modifier.fillMaxWidth(0.65f).height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(Color.White.copy(alpha = 0.25f))
+            Modifier.fillMaxWidth(0.68f).height(7.dp)
+                .clip(RoundedCornerShape(4.dp))
+                .background(Color.White.copy(alpha = 0.15f))
         ) {
             Box(
-                Modifier.fillMaxWidth(progress).height(6.dp)
-                    .clip(RoundedCornerShape(3.dp)).background(Yellow)
+                Modifier.fillMaxWidth(progress).height(7.dp)
+                    .clip(RoundedCornerShape(4.dp)).background(Gold)
             )
         }
+        Spacer(Modifier.height(12.dp))
+        Text("LOADING...", color = GoldLight, fontSize = 12.sp, letterSpacing = 2.sp)
     }
 }
 
 @Composable
 private fun TimerScreen() {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
 
     var tick by remember { mutableLongStateOf(0L) }
     var colorIndex by remember { mutableIntStateOf(Prefs.colorIndex(context)) }
     var sizeIndex by remember { mutableIntStateOf(Prefs.sizeIndex(context)) }
-    var pingText by remember { mutableStateOf("মাপা হয়নি") }
-    var pingBusy by remember { mutableStateOf(false) }
+    var pingMs by remember { mutableStateOf<Long?>(null) }
+    var warn1 by remember { mutableIntStateOf(Prefs.warn1Min(context)) }
+    var warn2 by remember { mutableIntStateOf(Prefs.warn2Min(context)) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -180,23 +179,18 @@ private fun TimerScreen() {
     val remaining = (Prefs.LIMIT_SEC - elapsed).coerceAtLeast(0L)
     val history = Prefs.history(context)
 
-    fun measurePing() {
-        if (pingBusy) return
-        pingBusy = true
-        pingText = "মাপছি..."
-        scope.launch {
-            val result = withContext(Dispatchers.IO) { measurePingMs() }
-            pingText = if (result != null) "$result ms" else "পিং পাওয়া যায়নি (নেট দেখুন)"
-            pingBusy = false
+    // Live ping: re-measured every 2 seconds while the app is open.
+    LaunchedEffect(Unit) {
+        while (true) {
+            pingMs = withContext(Dispatchers.IO) { measurePingMs() }
+            delay(2000L)
         }
     }
-
-    LaunchedEffect(Unit) { measurePing() }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFFF4F6F5))
+            .background(BgBlack)
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -205,16 +199,16 @@ private fun TimerScreen() {
             "FF TIMER",
             fontSize = 30.sp,
             fontWeight = FontWeight.Black,
-            color = DarkGreen
+            color = Gold
         )
         Text(
             "ফ্রি ফায়ার খেলার সময়ের টাইমার",
             fontSize = 15.sp,
-            color = Color.DarkGray
+            color = Muted
         )
 
         Card(
-            colors = CardDefaults.cardColors(containerColor = DarkGreen),
+            colors = CardDefaults.cardColors(containerColor = CardBlack),
             shape = RoundedCornerShape(18.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -229,7 +223,7 @@ private fun TimerScreen() {
                 )
                 Text(
                     Prefs.formatClock(elapsed),
-                    color = Yellow,
+                    color = if (elapsed >= Prefs.WARN_110_SEC) Color(0xFFFF5252) else GoldLight,
                     fontSize = 52.sp,
                     fontWeight = FontWeight.Black
                 )
@@ -257,7 +251,7 @@ private fun TimerScreen() {
                         }
                     },
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (running) Color(0xFFD32F2F) else Yellow,
+                        containerColor = if (running) Color(0xFFD32F2F) else Gold,
                         contentColor = if (running) Color.White else Color.Black
                     ),
                     modifier = Modifier.fillMaxWidth()
@@ -271,6 +265,65 @@ private fun TimerScreen() {
             }
         }
 
+        SectionCard(title = "Free Fire") {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                FreeFireIcon(context)
+                Column {
+                    Text("Free Fire", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Text(
+                        "গেম খুললেই টাইমার অটো চালু হবে",
+                        fontSize = 13.sp, color = Muted
+                    )
+                }
+            }
+            Button(
+                onClick = { openFreeFire(context) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Gold, contentColor = Color.Black
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Free Fire খেলো", fontSize = 18.sp, fontWeight = FontWeight.Black)
+            }
+        }
+
+        SectionCard(title = "সিগনালের সময়") {
+            Text("প্রথম সিগনাল (মিনিট)", fontSize = 14.sp, color = Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(60, 75, 90, 100).forEach { min ->
+                    ChoiceChip("$min", min == warn1) {
+                        warn1 = min
+                        Prefs.setWarn1Min(context, min)
+                        if (warn2 <= min) {
+                            warn2 = (min + 10).coerceAtMost(115)
+                            Prefs.setWarn2Min(context, warn2)
+                        }
+                    }
+                }
+            }
+            Text("শেষ সিগনাল (মিনিট)", fontSize = 14.sp, color = Muted)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(100, 105, 110, 115).forEach { min ->
+                    ChoiceChip("$min", min == warn2) {
+                        warn2 = min
+                        Prefs.setWarn2Min(context, min)
+                        if (warn1 >= min) {
+                            warn1 = (min - 10).coerceAtLeast(60)
+                            Prefs.setWarn1Min(context, warn1)
+                        }
+                    }
+                }
+            }
+            Text(
+                "এখন সিগনাল আসবে $warn1 মিনিটে আর $warn2 মিনিটে, সাউন্ড-ভাইব্রেশনসহ।",
+                fontSize = 13.sp, color = Muted
+            )
+        }
+
         SectionCard(title = "টাইমারের রং") {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Prefs.colorValues.forEachIndexed { index, value ->
@@ -282,7 +335,7 @@ private fun TimerScreen() {
                                 .background(Color(value))
                                 .border(
                                     width = if (index == colorIndex) 3.dp else 1.dp,
-                                    color = if (index == colorIndex) DarkGreen else Color.LightGray,
+                                    color = if (index == colorIndex) Gold else Color(0xFF444444),
                                     shape = CircleShape
                                 )
                                 .clickable {
@@ -297,7 +350,7 @@ private fun TimerScreen() {
                                     }
                                 }
                         )
-                        Text(Prefs.colorNames[index], fontSize = 12.sp)
+                        Text(Prefs.colorNames[index], fontSize = 12.sp, color = Muted)
                     }
                 }
             }
@@ -310,7 +363,7 @@ private fun TimerScreen() {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(20.dp))
-                            .background(if (selected) DarkGreen else Color(0xFFE8EDEA))
+                            .background(if (selected) Gold else Color(0xFF262626))
                             .clickable {
                                 sizeIndex = index
                                 Prefs.setSizeIndex(context, index)
@@ -321,7 +374,7 @@ private fun TimerScreen() {
                             name,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
-                            color = if (selected) Yellow else DarkGreen
+                            color = if (selected) Color.Black else GoldLight
                         )
                     }
                 }
@@ -329,25 +382,26 @@ private fun TimerScreen() {
             Text(
                 "শেষ ১০ মিনিটে টাইমার লাল হয়ে যাবে আর সাউন্ড-ভাইব্রেশনে সিগনাল দেবে।",
                 fontSize = 13.sp,
-                color = Color.DarkGray
+                color = Muted
             )
         }
 
-        SectionCard(title = "নেট পিং") {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(pingText, fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DarkGreen)
-                OutlinedButton(onClick = { measurePing() }, enabled = !pingBusy) {
-                    Text("আবার মাপো")
-                }
-            }
+        SectionCard(title = "লাইভ নেট পিং") {
+            val ms = pingMs
             Text(
-                "পিং কম হলে গেম মসৃণ চলার কথা। এটা শুধু নেটের গতি মাপে, FPS বাড়ায় না।",
-                fontSize = 13.sp,
-                color = Color.DarkGray
+                if (ms != null) "$ms ms" else "মাপছি...",
+                fontSize = 30.sp, fontWeight = FontWeight.Black,
+                color = when {
+                    ms == null -> Muted
+                    ms < 80 -> Color(0xFF69F0AE)
+                    ms < 150 -> GoldLight
+                    else -> Color(0xFFFF5252)
+                }
+            )
+            Text(
+                "লাইভ আপডেট হচ্ছে। পিং কম হলে গেম মসৃণ চলার কথা। " +
+                    "এটা নেটের পিং, Free Fire সার্ভারের পিংয়ের সাথে হুবহু মিলবে না, কাছাকাছি হবে।",
+                fontSize = 13.sp, color = Muted
             )
         }
 
@@ -356,13 +410,13 @@ private fun TimerScreen() {
                 Prefs.formatDuration(Prefs.todayTotalSec(context)),
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
-                color = DarkGreen
+                color = Gold
             )
         }
 
         SectionCard(title = "সব দিনের হিসাব") {
             if (history.isEmpty()) {
-                Text("এখনো কোনো হিসাব নেই। টাইমার চালু করে খেললেই এখানে জমবে।", fontSize = 14.sp)
+                Text("এখনো কোনো হিসাব নেই। টাইমার চালু করে খেললেই এখানে জমবে।", fontSize = 14.sp, color = Muted)
             } else {
                 history.take(30).forEach { (date, seconds) ->
                     Row(
@@ -371,11 +425,12 @@ private fun TimerScreen() {
                             .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text(date, fontSize = 15.sp)
+                        Text(date, fontSize = 15.sp, color = Color.White)
                         Text(
                             Prefs.formatDuration(seconds),
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            color = GoldLight
                         )
                     }
                 }
@@ -383,7 +438,7 @@ private fun TimerScreen() {
                     Text(
                         "সব দিনের হিসাবই রাখা আছে, এখানে শেষ ৩০ দিন দেখানো হচ্ছে।",
                         fontSize = 12.sp,
-                        color = Color.DarkGray
+                        color = Muted
                     )
                 }
             }
@@ -394,7 +449,7 @@ private fun TimerScreen() {
             val usageOk = hasUsageAccess(context)
             Text(
                 "ভাসমান আইকন: " + if (overlayOk) "চালু আছে" else "বন্ধ আছে",
-                fontSize = 15.sp
+                fontSize = 15.sp, color = Color.White
             )
             if (!overlayOk) {
                 OutlinedButton(onClick = { openOverlaySettings(context) }) {
@@ -404,7 +459,7 @@ private fun TimerScreen() {
             Spacer(Modifier.height(6.dp))
             Text(
                 "গেম থেকে বের হলে অটো বন্ধ: " + if (usageOk) "চালু আছে" else "বন্ধ আছে",
-                fontSize = 15.sp
+                fontSize = 15.sp, color = Color.White
             )
             if (!usageOk) {
                 OutlinedButton(onClick = {
@@ -415,16 +470,103 @@ private fun TimerScreen() {
                 Text(
                     "এই অনুমতি না দিলে টাইমার নিজে বন্ধ করতে হবে।",
                     fontSize = 12.sp,
-                    color = Color.DarkGray
+                    color = Muted
                 )
             }
         }
 
         Text(
             "নিয়ম: টানা ২ ঘণ্টা খেললে Garena ২ ঘণ্টার বিরতি দেবে। " +
-                "এই অ্যাপ ৯০ মিনিটে আর ১ ঘণ্টা ৫০ মিনিটে সতর্ক করবে।",
+                "এই অ্যাপ $warn1 মিনিটে আর $warn2 মিনিটে সতর্ক করবে।",
             fontSize = 13.sp,
-            color = Color.DarkGray
+            color = Muted
+        )
+    }
+}
+
+@Composable
+private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (selected) Gold else Color(0xFF262626))
+            .clickable { onClick() }
+            .padding(horizontal = 18.dp, vertical = 10.dp)
+    ) {
+        Text(
+            label, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            color = if (selected) Color.Black else GoldLight
+        )
+    }
+}
+
+/** Real Free Fire app icon if installed, otherwise a gold FF badge. */
+@Composable
+private fun FreeFireIcon(context: Context) {
+    val bitmap = remember {
+        try {
+            val pkg = listOf("com.dts.freefireth", "com.dts.freefiremax")
+                .firstOrNull { p ->
+                    try { context.packageManager.getPackageInfo(p, 0); true }
+                    catch (e: Exception) { false }
+                }
+            if (pkg == null) null else {
+                val drawable = context.packageManager.getApplicationIcon(pkg)
+                val bmp = android.graphics.Bitmap.createBitmap(
+                    144, 144, android.graphics.Bitmap.Config.ARGB_8888
+                )
+                val canvas = android.graphics.Canvas(bmp)
+                drawable.setBounds(0, 0, canvas.width, canvas.height)
+                drawable.draw(canvas)
+                bmp
+            }
+        } catch (e: Exception) { null }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = "Free Fire",
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))
+        )
+    } else {
+        Box(
+            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(14.dp))
+                .background(Color(0xFF262626))
+                .border(2.dp, Gold, RoundedCornerShape(14.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            Text("FF", fontSize = 22.sp, fontWeight = FontWeight.Black, color = GoldLight)
+        }
+    }
+}
+
+/** Opens Free Fire and auto-starts the timer. Falls back to Play Store. */
+private fun openFreeFire(context: Context) {
+    if (!Settings.canDrawOverlays(context)) {
+        Toast.makeText(
+            context, "আগে ভাসমান আইকনের অনুমতি দিন", Toast.LENGTH_LONG
+        ).show()
+        openOverlaySettings(context)
+        return
+    }
+    TimerService.start(context)
+    val launch = listOf("com.dts.freefireth", "com.dts.freefiremax")
+        .firstNotNullOfOrNull { context.packageManager.getLaunchIntentForPackage(it) }
+    if (launch != null) {
+        context.startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        return
+    }
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.dts.freefireth"))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    } catch (e: Exception) {
+        context.startActivity(
+            Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=com.dts.freefireth")
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         )
     }
 }
@@ -432,15 +574,16 @@ private fun TimerScreen() {
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color.White),
+        colors = CardDefaults.cardColors(containerColor = CardBlack),
         shape = RoundedCornerShape(18.dp),
         modifier = Modifier.fillMaxWidth()
+            .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = DarkGreen)
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Gold)
             content()
         }
     }
@@ -477,10 +620,10 @@ private fun hasUsageAccess(context: Context): Boolean {
     }
 }
 
-/** Real ping: TCP connect time to 1.1.1.1:443, best of 3. Null if unreachable. */
+/** Real ping: TCP connect time to 1.1.1.1:443, single connect, called live. Null if unreachable. */
 private fun measurePingMs(): Long? {
     var best: Long? = null
-    repeat(3) {
+    repeat(1) {
         try {
             val started = System.currentTimeMillis()
             Socket().use { socket ->
