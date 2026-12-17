@@ -1,0 +1,1 @@
+# FF TIMER proguard rules
