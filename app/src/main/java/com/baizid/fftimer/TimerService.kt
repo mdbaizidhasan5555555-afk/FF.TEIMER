@@ -24,6 +24,8 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.WindowManager
+import android.view.View
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
 
@@ -32,6 +34,8 @@ class TimerService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private var windowManager: WindowManager? = null
     private var pill: TextView? = null
+    private var overlayRoot: LinearLayout? = null
+    private var menuRow: LinearLayout? = null
     private var pillParams: WindowManager.LayoutParams? = null
     private var tickCount = 0
     private var sawFreeFire = false
@@ -106,10 +110,13 @@ class TimerService : Service() {
         view.textSize = Prefs.sizeTextSp[size]
         view.setPadding(Prefs.sizePadH[size], Prefs.sizePadV[size],
             Prefs.sizePadH[size], Prefs.sizePadV[size])
-        (view.background as? GradientDrawable)?.setColor(
-            if (red) 0xFFD32F2F.toInt()
+        val bgColor = if (red) 0xFFD32F2F.toInt()
             else Prefs.colorValues[Prefs.colorIndex(this)].toInt()
-        )
+        (view.background as? GradientDrawable)?.apply {
+            setColor(bgColor)
+            setStroke(3, 0xFFC9A227.toInt())
+        }
+        view.setTextColor(if (bgColor == 0xFFC9A227.toInt()) Color.BLACK else 0xFFE8C766.toInt())
     }
 
     /** Sound + vibration signal; short so gameplay is not disturbed. */
@@ -140,19 +147,23 @@ class TimerService : Service() {
     // ---- warnings -------------------------------------------------------
 
     private fun checkWarnings(elapsed: Long) {
-        if (elapsed >= Prefs.WARN_110_SEC && !Prefs.warned110(this)) {
+        val warn1 = Prefs.warn1Min(this)
+        val warn2 = Prefs.warn2Min(this)
+        if (elapsed >= warn2 * 60L && !Prefs.warned110(this)) {
             Prefs.setWarned110(this)
+            val left = (120 - warn2).coerceAtLeast(0)
             alert(
                 id = 110,
-                title = "আর মাত্র ১০ মিনিট বাকি",
-                text = "২ ঘণ্টা হতে ১০ মিনিট বাকি। এখন গেম থেকে বের হয়ে যান, না হলে ২ ঘণ্টার বিরতি আসবে।"
+                title = "আর মাত্র $left মিনিট বাকি",
+                text = "২ ঘণ্টা হতে $left মিনিট বাকি। এখন গেম থেকে বের হয়ে যান, না হলে ২ ঘণ্টার বিরতি আসবে।"
             )
-        } else if (elapsed >= Prefs.WARN_90_SEC && !Prefs.warned90(this)) {
+        } else if (elapsed >= warn1 * 60L && !Prefs.warned90(this)) {
             Prefs.setWarned90(this)
+            val left = (120 - warn1).coerceAtLeast(0)
             alert(
                 id = 90,
-                title = "৯০ মিনিট হয়ে গেছে",
-                text = "টানা ৯০ মিনিট খেলছেন। ২ ঘণ্টা হতে আর ৩০ মিনিট বাকি।"
+                title = "$warn1 মিনিট হয়ে গেছে",
+                text = "টানা $warn1 মিনিট খেলছেন। ২ ঘণ্টা হতে আর $left মিনিট বাকি।"
             )
         }
     }
@@ -212,7 +223,7 @@ class TimerService : Service() {
     // ---- floating pill ---------------------------------------------------
 
     private fun addOverlay() {
-        if (pill != null) return
+        if (overlayRoot != null) return
         if (!Settings.canDrawOverlays(this)) return
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         windowManager = wm
@@ -221,15 +232,60 @@ class TimerService : Service() {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 48f
             setColor(Prefs.colorValues[Prefs.colorIndex(this@TimerService)].toInt())
+            setStroke(3, 0xFFC9A227.toInt())
         }
         val view = TextView(this).apply {
             text = Prefs.formatClock(Prefs.elapsedSec(this@TimerService))
-            setTextColor(Color.WHITE)
+            setTextColor(0xFFE8C766.toInt())
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
             val size = Prefs.sizeIndex(this@TimerService)
             textSize = Prefs.sizeTextSp[size]
             setPadding(Prefs.sizePadH[size], Prefs.sizePadV[size],
                 Prefs.sizePadH[size], Prefs.sizePadV[size])
             background = bg
+        }
+
+        fun menuButton(label: String, bgColor: Int, textColor: Int): TextView =
+            TextView(this).apply {
+                text = label
+                setTextColor(textColor)
+                textSize = 14f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setPadding(36, 16, 36, 16)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.RECTANGLE
+                    cornerRadius = 40f
+                    setColor(bgColor)
+                    setStroke(2, 0xFFC9A227.toInt())
+                }
+            }
+
+        val closeBtn = menuButton("Close", 0xFFD32F2F.toInt(), Color.WHITE)
+        val openBtn = menuButton("Open", 0xFFC9A227.toInt(), Color.BLACK)
+        closeBtn.setOnClickListener { finish(save = true) }
+        openBtn.setOnClickListener {
+            menuRow?.visibility = View.GONE
+            startActivity(
+                Intent(this, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+        val menu = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            visibility = View.GONE
+            setPadding(0, 10, 0, 0)
+            addView(closeBtn)
+            addView(openBtn, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = 16 })
+        }
+        menuRow = menu
+
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(view)
+            addView(menu)
         }
 
         val params = WindowManager.LayoutParams(
@@ -249,28 +305,34 @@ class TimerService : Service() {
         var downY = 0f
         var startX = 0
         var startY = 0
+        var longPressShown = false
+        val longPressRunnable = Runnable {
+            longPressShown = true
+            menu.visibility = View.VISIBLE
+            try { wm.updateViewLayout(root, params) } catch (e: Exception) { }
+        }
         view.setOnTouchListener { _, event ->
             when (event.action) {
                 MotionEvent.ACTION_DOWN -> {
                     downX = event.rawX; downY = event.rawY
                     startX = params.x; startY = params.y
+                    longPressShown = false
+                    handler.postDelayed(longPressRunnable, 500L)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = startX + (event.rawX - downX).toInt()
-                    params.y = startY + (event.rawY - downY).toInt()
-                    try { wm.updateViewLayout(view, params) } catch (e: Exception) { }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
                     val moved = kotlin.math.abs(event.rawX - downX) +
                         kotlin.math.abs(event.rawY - downY)
-                    if (moved < 24f) {
-                        startActivity(
-                            Intent(this, MainActivity::class.java)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                        )
-                    }
+                    if (moved > 24f) handler.removeCallbacks(longPressRunnable)
+                    params.x = startX + (event.rawX - downX).toInt()
+                    params.y = startY + (event.rawY - downY).toInt()
+                    try { wm.updateViewLayout(root, params) } catch (e: Exception) { }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    handler.removeCallbacks(longPressRunnable)
+                    // Normal tap does nothing: stay in the game.
+                    // Long-press shows Close / Open.
                     true
                 }
                 else -> false
@@ -278,17 +340,21 @@ class TimerService : Service() {
         }
 
         try {
-            wm.addView(view, params)
+            wm.addView(root, params)
             pill = view
+            overlayRoot = root
         } catch (e: Exception) {
             pill = null
+            overlayRoot = null
         }
     }
 
     private fun removeOverlay() {
-        val view = pill ?: return
-        try { windowManager?.removeView(view) } catch (e: Exception) { }
+        val root = overlayRoot ?: return
+        try { windowManager?.removeView(root) } catch (e: Exception) { }
         pill = null
+        overlayRoot = null
+        menuRow = null
     }
 
     // ---- notifications ---------------------------------------------------
@@ -321,7 +387,7 @@ class TimerService : Service() {
         return NotificationCompat.Builder(this, CHANNEL_TIMER)
             .setSmallIcon(R.drawable.ic_launcher)
             .setContentTitle("FF TIMER চলছে")
-            .setContentText("২ ঘণ্টা হওয়ার ১০ মিনিট আগে সতর্ক করা হবে।")
+            .setContentText("সিগনাল আসবে ${Prefs.warn1Min(this)} ও ${Prefs.warn2Min(this)} মিনিটে।")
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(R.drawable.ic_launcher, "বন্ধ করো", stop)
